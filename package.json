@@ -18,6 +18,9 @@
   "engines": {
     "node": ">=20"
   },
+  "scripts": {
+    "test": "node test/run-all.mjs"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

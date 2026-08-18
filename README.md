@@ -89,11 +89,32 @@ This plugin combines an **agent tool + GUI power control + a full verification l
 
 ## Verification / 驗證清單
 
-- [ ] `GET /dsh-restart/status` returns `restarted:true` + `fromInstanceId` after a restart
-- [ ] Helper log (`%TEMP%\dsh-restart-tool-*.out.log`) contains `port free`, `spawned pid`, `http200=true`
-- [ ] New host PID differs from the old one, HTTP 200
-- [ ] An agent-triggered restart delivers the "continue" nudge to the session
-- [ ] After shutdown, `dsh-stopped.flag` exists and the port is no longer listening
+- [x] Automated: `GET /dsh-restart/status` `restarted:true` + `fromInstanceId` logic (marker time-window match) — covered by the test suite
+- [x] Automated: helper log (`port free`, `spawned pid`, `http200=true`) — covered by the test suite (real helper subprocess + fake host)
+- [ ] New host PID differs from the old one, HTTP 200 — live check (helper newPid + HTTP 200 are suite-covered)
+- [ ] An agent-triggered restart delivers the "continue" nudge to the session — live check (nudge injection is suite-covered)
+- [ ] After shutdown, `dsh-stopped.flag` exists and the port is no longer listening — live check (flag write is suite-covered)
+
+## Testing / 測試
+
+```bash
+npm test
+```
+
+Zero-dependency suite built on Node's built-in `node:test` runner (runs in one
+process — the `node --test` CLI runner spawns per-file subprocesses over pipes,
+which the DSH agent sandbox blocks with EPERM):
+
+| File | Covers |
+|---|---|
+| `test/index.test.mjs` | plugin exports, Config shape, path helpers, `isTrustedRequest` fence, `resolvePort`, `runningSessionIds`, resume-marker round-trips, relaunch-spec port handling, tool/route registration, health/status routes (restarted true/false), 405/403 fences, auto-resume nudge (default-enabled), watchdog spawn on apply, and a **full restart loop** (marker → helper subprocess → relaunch → newPid → `http200=true`) |
+| `test/helper.test.mjs` | `restart-helper.cjs` as a real subprocess: relaunch + HTTP 200 verification, occupied-port waiting, spawn-failure retry (POSIX) |
+| `test/watchdog.test.mjs` | `watchdog.cjs` as a real subprocess: downed-port relaunch, deliberate-restart flag suppression (incl. corrupt flag), cooldown, log-open failure survival, stop-flag exit |
+
+The three dsh peer imports (`@deepseek-ai/dsh-tools`, `dsh-llm`, `schemastery`)
+are stubbed via an ESM resolve hook (`test/loader.mjs`) — the real packages live
+in the dsh runtime. Integration tests assert through the log/marker files the
+spawned processes write, since the sandbox blocks capturing subprocess stdout.
 
 ## License / 許可證
 
