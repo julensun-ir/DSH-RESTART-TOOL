@@ -1,7 +1,7 @@
 {
   "name": "dsh-restart-tool",
-  "version": "0.3.0",
-  "description": "Reliable restart & shutdown for DeepSeek Harness web on Windows: model tools restart_dsh / shutdown_dsh, icon-only GUI power control (restart/shutdown buttons + overlay + auto-reload + health dot), graceful-first exit, restart-confirmation marker, session auto-resume and an optional watchdog. Fixes the 'port closes but nothing comes back' failure mode.",
+  "version": "0.4.0",
+  "description": "Reliable restart & shutdown for DeepSeek Harness web on Windows — review-fix integration: restart idempotency (no double-host race), port-scoped supervisor state, durable failure reporting, watchdog generation retirement + exponential backoff + recovery verification, WMI job-object escape hatch, SIGKILL backstop on POSIX, wide/rail-aware GUI with shutdown confirmation and stuck-restart fallback, bounded config, log retention, honest dependency declarations. Carries upstream's zero-dependency test suite (npm test) plus regression tests for the fixes (tests/).",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -19,7 +19,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/run-all.mjs"
+    "test": "node test/run-all.mjs",
+    "test:fixes": "node --test tests/core.test.mjs tests/client.smoke.mjs"
   },
   "license": "MIT",
   "repository": {
@@ -51,7 +52,13 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-llm": "^0.1.0-rc.6"
+    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.5 <0.2",
+    "@deepseek-ai/dsh-llm": ">=0.1.0-rc.5 <0.2",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
   }
 }

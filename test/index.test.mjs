@@ -115,14 +115,17 @@ function invoke(route, req) {
 }
 
 beforeEach(() => {
+	// The fix set adds an 8s restart/shutdown idempotency window; the suite
+	// runs every test in one process, so reset the guard between tests.
+	if (typeof mod.__resetInflightForTests === "function") mod.__resetInflightForTests();
 	for (const f of readdirSync(mod.dshHome())) {
 		if (
 			f.startsWith("dsh-restart-marker-") ||
-			f === "dsh-restarting.flag" ||
-			f === "dsh-stopped.flag" ||
-			f === "dsh-restart-resume.json" ||
-			f === "dsh-restart-index.json" ||
-			f === "dsh-watchdog.log"
+			f.startsWith("dsh-restarting") ||
+			f.startsWith("dsh-stopped") ||
+			f.startsWith("dsh-restart-resume") ||
+			f.startsWith("dsh-restart-index") ||
+			f.startsWith("dsh-watchdog")
 		) {
 			rmSync(join(mod.dshHome(), f), { force: true });
 		}
@@ -150,12 +153,13 @@ test("exports: name, inject, Config shape", () => {
 test("path helpers build the expected locations under DSH_HOME/TEMP", () => {
 	assert.equal(mod.dshHome(), process.env.DSH_HOME);
 	assert.equal(mod.markerPath(3080), join(process.env.DSH_HOME, "dsh-restart-marker-3080.json"));
-	assert.equal(mod.flagPath(), join(process.env.DSH_HOME, "dsh-restarting.flag"));
-	assert.equal(mod.stopFlagPath(), join(process.env.DSH_HOME, "dsh-stopped.flag"));
-	assert.equal(mod.resumeFilePath(), join(process.env.DSH_HOME, "dsh-restart-resume.json"));
+	assert.equal(mod.flagPath(), join(process.env.DSH_HOME, "dsh-restarting-3080.flag"));
+	assert.equal(mod.stopFlagPath(), join(process.env.DSH_HOME, "dsh-stopped-3080.flag"));
+	assert.equal(mod.resumeFilePath(), join(process.env.DSH_HOME, "dsh-restart-resume-3080.json"));
 	const out = mod.logPath("out");
 	assert.ok(out.startsWith(process.env.TEMP));
-	assert.match(out, /dsh-restart-tool-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.out\.log$/);
+	// Log names carry a pid suffix against same-second collisions (fix #19).
+	assert.match(out, /dsh-restart-tool-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d+\.out\.log$/);
 });
 
 test("isTrustedRequest enforces the loopback + same-origin fence", () => {
@@ -357,14 +361,15 @@ test("apply with watchdogEnabled:true writes the process index and starts the wa
 	const { ctx } = makeCtx({ port });
 	mod.apply(ctx, { watchdogEnabled: true, watchdogPollMs: 200, watchdogCooldownMs: 60000 });
 
-	const indexPath = join(mod.dshHome(), "dsh-restart-index.json");
+	// Port-scoped state files: the watchdog writes under THIS test's port.
+	const indexPath = join(mod.dshHome(), `dsh-restart-index-${port}.json`);
 	await waitFor(() => existsSync(indexPath), { timeoutMs: 5000, label: "watchdog index" });
 	const idx = readJson(indexPath);
 	assert.equal(idx.file, process.execPath);
 	assert.ok(Array.isArray(idx.args));
 	assert.ok(idx.args.includes("--port"));
 
-	const wdLog = join(mod.dshHome(), "dsh-watchdog.log");
+	const wdLog = join(mod.dshHome(), `dsh-watchdog-${port}.log`);
 	await waitFor(() => /watchdog up pid=\d+/.test(readText(wdLog)), { timeoutMs: 8000, label: "watchdog up" });
 	const pid = Number(/watchdog up pid=(\d+)/.exec(readText(wdLog))[1]);
 	killPid(pid);
@@ -389,8 +394,10 @@ test("restart route: full loop — markers, helper spawn, relaunch, HTTP 200", a
 	assert.ok(body.helperPid > 0);
 	assert.deepEqual(body.sessionIds, ["sess-1"]);
 	assert.ok(existsSync(body.marker), "marker file written");
-	assert.ok(existsSync(mod.flagPath()), "restart flag written");
-	assert.deepEqual(mod.readResumeMarker(), ["sess-1"]);
+	// State is port-scoped now: the route wrote the flag for THIS test's port.
+	assert.ok(existsSync(mod.flagPath(port)), "restart flag written");
+	// State is port-scoped now: read the resume marker for THIS test's port.
+	assert.deepEqual(readJson(mod.resumeFilePath(port)).sessionIds, ["sess-1"]);
 
 	const marker = readJson(body.marker);
 	assert.equal(marker.from, body.instanceId);
@@ -431,6 +438,6 @@ test("shutdown route: stop flag written, restart flag cleared, responds ok", asy
 	assert.equal(body.action, "shutdown");
 	assert.equal(body.port, port);
 	assert.equal(body.pid, process.pid);
-	assert.ok(existsSync(mod.stopFlagPath()));
-	assert.ok(!existsSync(mod.flagPath()));
+	assert.ok(existsSync(mod.stopFlagPath(port)), "stop flag written for THIS port");
+	assert.ok(!existsSync(mod.flagPath(port)), "restart flag cleared for THIS port");
 });
